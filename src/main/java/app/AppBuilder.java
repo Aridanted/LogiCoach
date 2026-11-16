@@ -41,6 +41,7 @@ import view.CircuitView;
 import view.MainFrame;
 import view.PlaceholderView;
 import view.TutorChatView;
+import view.WorkspaceView;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -48,7 +49,7 @@ import java.util.Map;
 
 /**
  * Composition root: the only class that creates concrete classes from every layer. Each feature
- * has its own private method so teammates add their tab without merge conflicts.
+ * has its own private method so teammates add their part without merge conflicts.
  */
 public final class AppBuilder {
 
@@ -74,14 +75,18 @@ public final class AppBuilder {
     }
 
     public MainFrame build() {
-        addCircuitTab();
-        addTutorTab();
+        addWorkspaceTab();
         addBuilderTab();
         addSettingsTab();
         return frame;
     }
 
-    private void addCircuitTab() {
+    /** The circuit and the tutor side by side, so the student can chat while looking at the circuit. */
+    private void addWorkspaceTab() {
+        frame.addTab("Workspace", new WorkspaceView(circuitView(), tutorView()));
+    }
+
+    private CircuitView circuitView() {
         ImportCircuitViewModel importViewModel = new ImportCircuitViewModel();
         ImportCircuitController importController = new ImportCircuitController(new ImportCircuitInteractor(
                 new LogisimCircuitParser(), session, new ImportCircuitPresenter(importViewModel)));
@@ -91,16 +96,16 @@ public final class AppBuilder {
                 session, new TruthTableTextFormat(), new TruthTableChecker(new CircuitSimulator()),
                 new CheckCircuitPresenter(checkViewModel)));
 
-        frame.addTab("Circuit", new CircuitView(importController, importViewModel, checkController, checkViewModel));
+        return new CircuitView(importController, importViewModel, checkController, checkViewModel);
     }
 
-    private void addTutorTab() {
+    private TutorChatView tutorView() {
         TutorChatViewModel viewModel = new TutorChatViewModel();
         TutorGateway tutor = new LlmTutorGateway(llmClient,
                 new TutorPromptBuilder(new CircuitDescriber(), new CircuitJsonCodec()));
         TutorChatController controller = new TutorChatController(
                 new TutorChatInteractor(session, tutor, new TutorChatPresenter(viewModel)));
-        frame.addTab("Tutor", new TutorChatView(controller, viewModel));
+        return new TutorChatView(controller, viewModel);
     }
 
     /** Person 4: replace the placeholder with the builder view, built on {@link #llmClient}. */

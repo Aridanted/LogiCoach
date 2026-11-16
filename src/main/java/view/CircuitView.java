@@ -20,6 +20,7 @@ import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.SwingWorker;
@@ -27,21 +28,29 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 
 /**
- * The Circuit tab: open a .circ file, see it drawn with its summary and warnings, type or load
- * the expected truth table, and check it row by row.
+ * The left side of the workspace: open a .circ file and see it drawn, with the expected truth
+ * table, the check results and the warnings in tabs underneath. Dragging the divider (or its
+ * arrows) gives the drawing more room.
  */
 public final class CircuitView extends JPanel {
 
     private static final long serialVersionUID = 1L;
+
+    static final double DRAWING_SHARE = 0.6;
+    static final int TRUTH_TABLE_TAB = 0;
+    static final int RESULTS_TAB = 1;
+    static final int WARNINGS_TAB = 2;
 
     private final transient ImportCircuitController importController;
     private final transient CheckCircuitController checkController;
@@ -53,8 +62,9 @@ public final class CircuitView extends JPanel {
     private final JLabel summary = Styles.mutedLabel(" ");
     private final DefaultListModel<String> warnings = new DefaultListModel<>();
 
-    private final JTextArea specText = new JTextArea(10, 28);
-    private final JButton loadSpecButton = new JButton("Load spec file...");
+    private final JTabbedPane details = new JTabbedPane();
+    private final JTextArea specText = new JTextArea(8, 28);
+    private final JButton loadSpecButton = new JButton("Load spec...");
     private final JButton checkButton = new JButton("Check");
     private final JLabel checkSummary = new JLabel(" ");
     private final JLabel checkError = Styles.errorLabel();
@@ -72,14 +82,20 @@ public final class CircuitView extends JPanel {
         this.importController = Objects.requireNonNull(importController, "importController");
         this.checkController = Objects.requireNonNull(checkController, "checkController");
         setBorder(Styles.padding());
+        setMinimumSize(new Dimension(420, 0));
 
         circuitChooser.setFileFilter(new FileNameExtensionFilter("Logisim circuits (*.circ)", "circ"));
         specChooser.setFileFilter(new FileNameExtensionFilter("Truth tables (*.txt)", "txt"));
 
         add(header(), BorderLayout.NORTH);
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, circuitArea(), checkArea());
-        split.setResizeWeight(0.55);
+        canvas.setBorder(BorderFactory.createLineBorder(Styles.MUTED));
+        canvas.setMinimumSize(new Dimension(200, 120));
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, canvas, detailTabs());
+        split.setResizeWeight(DRAWING_SHARE);
+        split.setOneTouchExpandable(true);
+        split.setContinuousLayout(true);
         split.setBorder(null);
+        Layouts.placeDividerOnFirstShow(split, DRAWING_SHARE);
         add(split, BorderLayout.CENTER);
 
         openButton.addActionListener(e -> chooseCircuit());
@@ -93,11 +109,28 @@ public final class CircuitView extends JPanel {
                 e -> showCheck((CheckCircuitState) e.getNewValue())));
     }
 
+    /** @return the check results as CSV, or empty before the first successful check */
+    Optional<DownloadBar.Content> resultsDownload() {
+        return results.hasResults() ? Optional.of(DownloadBar.text(results.toCsv())) : Optional.empty();
+    }
+
+    /** @return the expected truth table as typed, or empty when the box is blank */
+    Optional<DownloadBar.Content> truthTableDownload() {
+        String text = specText.getText();
+        return text.isBlank() ? Optional.empty() : Optional.of(DownloadBar.text(text));
+    }
+
+    /** @return a picture of the circuit, or empty when no circuit is open */
+    Optional<DownloadBar.Content> imageDownload() {
+        return canvas.isEmpty() ? Optional.empty() : Optional.of(DownloadBar.png(canvas.toImage()));
+    }
+
     private JPanel header() {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, Styles.GAP, 0));
         circuitName.setFont(circuitName.getFont().deriveFont(Font.BOLD, 14f));
         row.add(openButton);
         row.add(circuitName);
+        row.add(summary);
         row.add(busy);
         JPanel header = new JPanel(new BorderLayout());
         header.add(row, BorderLayout.NORTH);
@@ -105,54 +138,52 @@ public final class CircuitView extends JPanel {
         return header;
     }
 
-    private JSplitPane circuitArea() {
-        canvas.setBorder(BorderFactory.createLineBorder(Styles.MUTED));
-        JPanel info = new JPanel(new BorderLayout(0, Styles.GAP));
-        info.setBorder(Styles.titled("Components"));
-        info.add(summary, BorderLayout.NORTH);
-        JPanel warningPanel = new JPanel(new BorderLayout());
-        warningPanel.add(new JLabel("Warnings"), BorderLayout.NORTH);
-        JList<String> warningList = new JList<>(warnings);
-        warningList.setVisibleRowCount(6);
-        warningPanel.add(new JScrollPane(warningList), BorderLayout.CENTER);
-        info.add(warningPanel, BorderLayout.CENTER);
-
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, canvas, info);
-        split.setResizeWeight(0.72);
-        split.setBorder(null);
-        return split;
+    private JTabbedPane detailTabs() {
+        details.addTab("Truth table", truthTableTab());
+        details.addTab("Results", resultsTab());
+        details.addTab("Warnings", warningsTab());
+        details.setMinimumSize(new Dimension(200, 0));
+        return details;
     }
 
-    private JSplitPane checkArea() {
+    private JPanel truthTableTab() {
         specText.setFont(Styles.MONOSPACED);
         JPanel buttons = new JPanel();
-        buttons.setLayout(new BoxLayout(buttons, BoxLayout.X_AXIS));
+        buttons.setLayout(new BoxLayout(buttons, BoxLayout.Y_AXIS));
+        loadSpecButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+        checkButton.setAlignmentX(Component.LEFT_ALIGNMENT);
         buttons.add(loadSpecButton);
-        buttons.add(Box.createHorizontalStrut(Styles.GAP));
+        buttons.add(Box.createVerticalStrut(Styles.GAP));
         buttons.add(checkButton);
-        buttons.add(Box.createHorizontalGlue());
 
-        JPanel spec = new JPanel(new BorderLayout(0, 4));
-        spec.setBorder(Styles.titled("Expected truth table"));
-        spec.add(new JScrollPane(specText), BorderLayout.CENTER);
-        JPanel specSouth = new JPanel(new BorderLayout());
-        specSouth.add(buttons, BorderLayout.NORTH);
-        specSouth.add(checkError, BorderLayout.SOUTH);
-        spec.add(specSouth, BorderLayout.SOUTH);
+        JPanel tab = new JPanel(new BorderLayout(Styles.GAP, 4));
+        tab.setBorder(Styles.padding());
+        tab.add(new JScrollPane(specText), BorderLayout.CENTER);
+        tab.add(buttons, BorderLayout.EAST);
+        tab.add(checkError, BorderLayout.SOUTH);
+        return tab;
+    }
 
+    private JPanel resultsTab() {
         JTable table = new JTable(results);
         table.setDefaultRenderer(Object.class, new ResultRenderer());
         table.setFillsViewportHeight(true);
         table.getTableHeader().setReorderingAllowed(false);
-        JPanel resultPanel = new JPanel(new BorderLayout(0, 4));
-        resultPanel.setBorder(Styles.titled("Results"));
-        resultPanel.add(checkSummary, BorderLayout.NORTH);
-        resultPanel.add(new JScrollPane(table), BorderLayout.CENTER);
+        JPanel tab = new JPanel(new BorderLayout(0, 4));
+        tab.setBorder(Styles.padding());
+        Styles.setMessage(checkSummary, "Check the circuit to see which rows pass.");
+        checkSummary.setForeground(Styles.MUTED);
+        tab.add(checkSummary, BorderLayout.NORTH);
+        tab.add(new JScrollPane(table), BorderLayout.CENTER);
+        return tab;
+    }
 
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, spec, resultPanel);
-        split.setResizeWeight(0.4);
-        split.setBorder(null);
-        return split;
+    private JPanel warningsTab() {
+        JList<String> warningList = new JList<>(warnings);
+        JPanel tab = new JPanel(new BorderLayout());
+        tab.setBorder(Styles.padding());
+        tab.add(new JScrollPane(warningList), BorderLayout.CENTER);
+        return tab;
     }
 
     private void chooseCircuit() {
@@ -191,6 +222,7 @@ public final class CircuitView extends JPanel {
                     specText.setText(get());
                     specText.setCaretPosition(0);
                     Styles.setMessage(checkError, "");
+                    details.setSelectedIndex(TRUTH_TABLE_TAB);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException e) {
@@ -224,8 +256,10 @@ public final class CircuitView extends JPanel {
         if (state.getWarnings().isEmpty()) {
             warnings.addElement("No warnings.");
         }
+        details.setTitleAt(WARNINGS_TAB, "Warnings (" + state.getWarnings().size() + ")");
         results.clear();
-        Styles.setMessage(checkSummary, "");
+        checkSummary.setForeground(Styles.MUTED);
+        Styles.setMessage(checkSummary, "Check the circuit to see which rows pass.");
         Styles.setMessage(checkError, "");
         canCheck = state.isSimulatable();
         checkButton.setEnabled(canCheck);
@@ -234,16 +268,19 @@ public final class CircuitView extends JPanel {
             specText.setText(lastTemplate);
             specText.setCaretPosition(0);
         }
+        details.setSelectedIndex(state.getWarnings().isEmpty() ? TRUTH_TABLE_TAB : WARNINGS_TAB);
     }
 
     private void showCheck(CheckCircuitState state) {
         Styles.setMessage(checkError, state.getError());
         if (!state.getError().isEmpty()) {
+            details.setSelectedIndex(TRUTH_TABLE_TAB);
             return;
         }
         results.setResults(state.getInputLabels(), state.getOutputLabels(), state.getRows());
         checkSummary.setForeground(state.getRows().stream().allMatch(ResultRow::passed) ? Styles.SUCCESS : Styles.ERROR);
         Styles.setMessage(checkSummary, state.getSummary());
+        details.setSelectedIndex(RESULTS_TAB);
     }
 
     /** Colours passing rows green and failing rows red; the Result column says it in words too. */

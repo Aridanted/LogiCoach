@@ -187,10 +187,12 @@ The one format the app and the AI use to describe circuits.
 
 ### Step 5: Main window (`app`, `view`)
 - `app.Main` starts Swing on the event thread. `app.AppBuilder` creates every object and wires
-  them, with **one private method per feature** (`addCircuitTab()`, `addTutorTab()`,
-  `addBuilderTab()`, `addSettingsTab()`) so teammates do not collide in merges.
-- `view.MainFrame`: about 1100 x 720, a `JTabbedPane` with tabs **Circuit**, **Tutor**,
-  **Builder**, **Settings**.
+  them, with **one private method per feature** (`circuitView()`, `tutorView()`,
+  `addBuilderTab()`, `addSettingsTab()`; `addWorkspaceTab()` puts the first two side by side)
+  so teammates do not collide in merges.
+- `view.MainFrame`: about 1240 x 780, a `JTabbedPane` with tabs **Workspace** (the circuit on
+  the left, the tutor on the right, a download bar underneath; see DD-11), **Builder**,
+  **Settings**.
 
 ### Step 6: Circuit tab (uses Person 1's finished use cases)
 - "Open .circ..." button with a `JFileChooser` filtered to `.circ` -> `ImportCircuitController`.

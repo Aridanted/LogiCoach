@@ -128,3 +128,19 @@ Template:
   Responsibility (prompt text, AI call and chat rules are separate classes); Open/Closed (the
   offline tutor can wrap the same port as a decorator).
 - Alternatives considered: calling `LlmClient` from the interactor (breaks the dependency rule).
+
+## DD-11: Circuit and tutor side by side in one Workspace tab
+- Date / author: 2026-11-16 / Person 2
+- Context: with separate Circuit and Tutor tabs, students had to switch tabs to look at the
+  circuit while asking the tutor about it. Students also wanted to save their work.
+- Decision: `view.WorkspaceView` puts `CircuitView` (left, about 62%) and `TutorChatView`
+  (right) in a draggable split pane. Under the drawing, the truth table, results and warnings
+  share a tabbed panel. A `DownloadBar` along the bottom saves the results (.csv), the truth
+  table (.txt), the chat (.txt) and a picture of the circuit (.png). Each view supplies what it
+  can save; when there is nothing yet, the bar says what to do first.
+- SOLID / pattern: Single Responsibility (the bar only asks for a file name and writes;
+  each view decides what its content is); Open/Closed (a new download is one more
+  `DownloadBar.Item`, with no change to the bar). Saving stays in `view`, like reading a spec
+  file already does, since it only writes what is on screen.
+- Alternatives considered: an export use case per format (no business rules involved, so it
+  would add layers without adding checks); keeping two tabs (the main complaint).
